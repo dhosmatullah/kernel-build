@@ -265,6 +265,8 @@ jobs:
           grep -q '^CONFIG_ASHMEM=y' .config || { echo "::error::CONFIG_ASHMEM dropped"; exit 1; }
           grep -q '^CONFIG_LTO_NONE=y' .config || { echo "::error::Expected CONFIG_LTO_NONE=y"; exit 1; }
           grep -q '^CONFIG_BBG=y' .config || { echo "::error::CONFIG_BBG (Baseband-Guard) dropped"; exit 1; }
+          grep -q '^CONFIG_DEBUG_INFO_BTF_MODULES=y' .config || { echo "::error::CONFIG_DEBUG_INFO_BTF_MODULES dropped (needed for GKI struct module ABI)"; exit 1; }
+          grep -q '^CONFIG_MODULE_ALLOW_BTF_MISMATCH=y' .config || { echo "::error::CONFIG_MODULE_ALLOW_BTF_MISMATCH dropped"; exit 1; }
           grep -q 'ioremap_guard' .config || { echo "::error::ioremap_guard missing from CONFIG_CMDLINE"; exit 1; }
           grep -q 'kasan=off' .config || { echo "::error::kasan=off missing from CONFIG_CMDLINE"; exit 1; }
           grep -q 'baseband_guard' .config || { echo "::error::baseband_guard missing from CONFIG_LSM"; exit 1; }
@@ -289,8 +291,7 @@ jobs:
             CONFIG_UFS_MEDIATEK_MCQ \
             CONFIG_SCSI_FASTDISCARD \
             CONFIG_XIAOMI_BOOTMONITOR \
-            CONFIG_MTK_PGBOOST \
-            CONFIG_DEBUG_INFO_BTF_MODULES; do
+            CONFIG_MTK_PGBOOST; do
             if grep -q "^${sym}=[ym]" .config; then
               echo "::error::${sym} should be disabled in 12GB safe bring-up profile"
               exit 1
