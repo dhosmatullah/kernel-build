@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [ -z "${APT_PACKAGES:-}" ]; then
-  echo "❌ 未设置 APT_PACKAGES 环境变量" >&2
+  echo "Error: APT_PACKAGES environment variable is not set" >&2
   exit 1
 fi
 read -ra PACKAGES <<< "$APT_PACKAGES"
@@ -32,12 +32,12 @@ if [ "$cache_hit" = true ]; then
     n=$((n+1))
   done < "$FULL_MANIFEST"
   sudo ldconfig || true
-  echo "✅ APT 文件缓存命中，已恢复 $n 个包(含依赖)"
+  echo "APT cache hit: restored $n packages (including dependencies)"
   exit 0
 fi
 
-echo "🔧 APT 文件缓存未命中(或包列表变了)，执行正常安装并计算依赖闭包"
-echo "请求: ${PACKAGES[*]}"
+echo "APT cache miss (or package list changed): installing packages and building dependency cache"
+echo "Packages: ${PACKAGES[*]}"
 
 
 BEFORE="$(dpkg-query -W -f='${Package}\n' 2>/dev/null | sort)"
@@ -63,4 +63,4 @@ done <<< "$FULL_SET"
 
 printf '%s\n' "${PACKAGES[@]}" | sort > "$REQUEST_MANIFEST"
 echo "$FULL_SET" | sed '/^$/d' | sort -u > "$FULL_MANIFEST"
-echo "✅ 缓存写入完成，共 $n 个包"
+echo "APT cache saved ($n packages)"
