@@ -18,6 +18,8 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -62,6 +64,24 @@ def verify_elf_aarch64(path: str, must_be_static: bool = True) -> None:
             raise RuntimeError(f"{path}: expected statically linked binary, got: {out.strip()}")
 
 
+def urlopen_with_retry(url: str, timeout: int = 60, attempts: int = 5) -> bytes:
+    last_err = None
+    for attempt in range(1, attempts + 1):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "redpanda-ak3-builder"})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError) as e:
+            last_err = e
+            retryable = not isinstance(e, urllib.error.HTTPError) or e.code in (429, 500, 502, 503, 504)
+            if not retryable or attempt == attempts:
+                raise
+            delay = 2 ** attempt
+            print(f"      Transient fetch error ({e}) for {url}; retrying in {delay}s ({attempt}/{attempts})...")
+            time.sleep(delay)
+    raise last_err
+
+
 def ensure_ak3_sources(cache_dir: str):
     ak3_base = os.path.join(cache_dir, "AnyKernel3")
     ak3_arm64 = os.path.join(cache_dir, "AK3_arm64")
@@ -83,9 +103,10 @@ def ensure_ak3_sources(cache_dir: str):
         zpath = os.path.join(erofs_cache, "erofs_android_arm64.zip")
         if not os.path.isfile(zpath):
             print(f"Downloading static aarch64 erofs-utils from {EROFS_ARM64_URL} ...")
-            req = urllib.request.Request(EROFS_ARM64_URL, headers={"User-Agent": "redpanda-ak3-builder"})
-            with urllib.request.urlopen(req, timeout=60) as r, open(zpath, "wb") as wf:
-                shutil.copyfileobj(r, wf)
+            tmp_z = zpath + ".tmp"
+            with open(tmp_z, "wb") as wf:
+                wf.write(urlopen_with_retry(EROFS_ARM64_URL, timeout=60))
+            os.replace(tmp_z, zpath)
         shutil.rmtree(erofs_dir, ignore_errors=True)
         with zipfile.ZipFile(zpath) as zf:
             zf.extractall(erofs_dir)
@@ -410,8 +431,7 @@ def main():
         # Optional fallback load lists (only used if target ROM lacks modules.load)
         for fn, url in FALLBACK_LOAD_URLS.items():
             try:
-                req = urllib.request.Request(url, headers={"User-Agent": "redpanda-ak3-builder"})
-                txt = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "replace")
+                txt = urlopen_with_retry(url, timeout=15).decode("utf-8", "replace")
                 open(os.path.join(meta_dir, fn), "w", newline="\n").write(txt)
             except Exception as e:
                 print(f"      Warning: could not fetch {fn}: {e}")

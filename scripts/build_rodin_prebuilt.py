@@ -14,6 +14,8 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -53,16 +55,30 @@ def sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
-def fetch_cached(url: str, dest: str) -> str:
+def fetch_cached(url: str, dest: str, attempts: int = 5) -> str:
     if os.path.isfile(dest) and os.path.getsize(dest) > 0:
         return dest
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     tmp = dest + ".tmp"
-    req = urllib.request.Request(url, headers={"User-Agent": "rodin-prebuilt-builder"})
-    with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as wf:
-        shutil.copyfileobj(r, wf)
-    os.replace(tmp, dest)
-    return dest
+    last_err = None
+    for attempt in range(1, attempts + 1):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "rodin-prebuilt-builder"})
+            with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as wf:
+                shutil.copyfileobj(r, wf)
+            os.replace(tmp, dest)
+            return dest
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError) as e:
+            last_err = e
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            retryable = not isinstance(e, urllib.error.HTTPError) or e.code in (429, 500, 502, 503, 504)
+            if not retryable or attempt == attempts:
+                raise
+            delay = 2 ** attempt
+            print(f"      Transient fetch error ({e}) for {url}; retrying in {delay}s ({attempt}/{attempts})...")
+            time.sleep(delay)
+    raise last_err
 
 
 def load_inputs(args, work_dir: str):
