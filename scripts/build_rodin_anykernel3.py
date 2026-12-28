@@ -152,7 +152,12 @@ def load_modular_inputs(args, work_dir: str):
             if fn.endswith(".ko"):
                 full = os.path.join(dp, fn)
                 rel = os.path.relpath(full, mod_root)
-                is_vendor = ("MTK_kernel_device_modules" in rel) or ("MTK_kernel_modules" in rel)
+                is_vendor = any(
+                    d in rel for d in (
+                        "kernel_device_modules", "kernel_modules",
+                        "MTK_kernel_device_modules", "MTK_kernel_modules",
+                    )
+                )
                 nm = norm_mod(fn)
                 if nm in kos:
                     raise RuntimeError(f"Duplicate module normalized name: {nm} ({kos[nm]['rel']} vs {rel})")

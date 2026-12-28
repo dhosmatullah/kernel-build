@@ -6,12 +6,12 @@ on:
       kernel_repo:
         description: "Kernel source repository URL"
         required: true
-        default: "https://github.com/Artecxyz/kernel_common.git"
+        default: "https://github.com/Artecxyz/android_kernel_common.git"
         type: string
       kernel_branch:
         description: "Kernel source branch"
         required: true
-        default: "main"
+        default: "bsp-rodin-c-oss"
         type: string
       devmod_repo:
         description: "Device modules repository URL"
@@ -125,12 +125,17 @@ jobs:
           KDIR="$GITHUB_WORKSPACE/kernel_common-6.18"
           rm -rf "$KDIR"
           git clone --depth=1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" "$KDIR"
-          git clone --depth=1 -b "$DEVMOD_BRANCH" "$DEVMOD_REPO" "$KDIR/MTK_kernel_device_modules"
-          git clone --depth=1 -b "$KMOD_BRANCH" "$KMOD_REPO" "$KDIR/MTK_kernel_modules"
+          DM_DIR="$(awk -F':=' '/^export[[:space:]]+DEVICE_MODULES_REL_DIR/ { gsub(/[[:space:]]/, "", $2); print $2; exit }' "$KDIR/GNUmakefile")"
+          KM_DIR="$(awk -F':=' '/^export[[:space:]]+KMOD_REL_DIR/ { gsub(/[[:space:]]/, "", $2); print $2; exit }' "$KDIR/GNUmakefile")"
+          DM_DIR="${DM_DIR:-kernel_device_modules}"
+          KM_DIR="${KM_DIR:-kernel_modules}"
+          echo "Detected module mount paths: ${DM_DIR}, ${KM_DIR}"
+          git clone --depth=1 -b "$DEVMOD_BRANCH" "$DEVMOD_REPO" "$KDIR/$DM_DIR"
+          git clone --depth=1 -b "$KMOD_BRANCH" "$KMOD_REPO" "$KDIR/$KM_DIR"
 
           K_SHA="$(git -C "$KDIR" rev-parse --short=12 HEAD)"
-          DM_SHA="$(git -C "$KDIR/MTK_kernel_device_modules" rev-parse --short=12 HEAD)"
-          KM_SHA="$(git -C "$KDIR/MTK_kernel_modules" rev-parse --short=12 HEAD)"
+          DM_SHA="$(git -C "$KDIR/$DM_DIR" rev-parse --short=12 HEAD)"
+          KM_SHA="$(git -C "$KDIR/$KM_DIR" rev-parse --short=12 HEAD)"
 
           {
             echo "KERNEL_COMMIT=${K_SHA}"

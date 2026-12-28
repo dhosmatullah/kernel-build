@@ -118,7 +118,12 @@ def load_inputs(args, work_dir: str):
             if fn.endswith(".ko"):
                 full = os.path.join(dp, fn)
                 rel = os.path.relpath(full, mod_root)
-                is_vendor = ("MTK_kernel_device_modules" in rel) or ("MTK_kernel_modules" in rel)
+                is_vendor = any(
+                    d in rel for d in (
+                        "kernel_device_modules", "kernel_modules",
+                        "MTK_kernel_device_modules", "MTK_kernel_modules",
+                    )
+                )
                 nm = norm_mod(fn)
                 if nm in kos:
                     raise RuntimeError(f"Duplicate module name {nm}: {kos[nm]['rel']} vs {rel}")
@@ -260,9 +265,9 @@ def render_readme(krel: str, mod_count: int, counts: dict, repo_org: str) -> str
 Prebuilt **Linux 6.18 LTS** kernel (`{krel}`) for **Redmi Turbo 4 / POCO X7 Pro** (`rodin`, MediaTek MT6899 / Dimensity 8400-Ultra), ready to drop into AOSP / LineageOS / Halcyon device trees without compiling the kernel from source.
 
 Built from:
-- Kernel: [{repo_org}/kernel_common-6.18](https://github.com/{repo_org}/kernel_common-6.18) (`main`)
-- Device modules: [{repo_org}/MTK_kernel_device_modules](https://github.com/{repo_org}/MTK_kernel_device_modules) (`bsp-rodin-c-oss`)
-- Tech modules: [{repo_org}/MTK_kernel_modules](https://github.com/{repo_org}/MTK_kernel_modules) (`bsp-rodin-c-oss`)
+- Kernel: [{repo_org}/android_kernel_common](https://github.com/{repo_org}/android_kernel_common) (`bsp-rodin-c-oss`)
+- Device modules: [{repo_org}/android_kernel_device_modules](https://github.com/{repo_org}/android_kernel_device_modules) (`bsp-rodin-c-oss`)
+- Tech modules: [{repo_org}/android_vendor_mediatek_kernel_modules](https://github.com/{repo_org}/android_vendor_mediatek_kernel_modules) (`bsp-rodin-c-oss`)
 
 See [`build-info.txt`](build-info.txt) for exact commit SHAs, toolchain versions, and checksums.
 
