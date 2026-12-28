@@ -3,33 +3,13 @@ name: Build RedPanda Kernel (rodin)
 on:
   workflow_dispatch:
     inputs:
-      kernel_repo:
-        description: "Kernel source repository URL"
+      manifest_repo:
+        description: "Kernel manifest repository URL"
         required: true
-        default: "https://github.com/Artecxyz/android_kernel_common.git"
+        default: "https://github.com/tukangbecak2030/kernel_manifest.git"
         type: string
-      kernel_branch:
-        description: "Kernel source branch"
-        required: true
-        default: "bsp-rodin-c-oss"
-        type: string
-      devmod_repo:
-        description: "Device modules repository URL"
-        required: true
-        default: "https://github.com/Artecxyz/android_kernel_device_modules.git"
-        type: string
-      devmod_branch:
-        description: "Device modules branch"
-        required: true
-        default: "bsp-rodin-c-oss"
-        type: string
-      kmod_repo:
-        description: "Vendor MediaTek modules repository URL"
-        required: true
-        default: "https://github.com/Artecxyz/android_vendor_mediatek_kernel_modules.git"
-        type: string
-      kmod_branch:
-        description: "Vendor MediaTek modules branch"
+      manifest_branch:
+        description: "Kernel manifest branch"
         required: true
         default: "bsp-rodin-c-oss"
         type: string
@@ -112,47 +92,89 @@ jobs:
           path: ~/.apt-pkg-cache
           key: rodin618-apt-ubuntu2404-v1
 
-      - name: Clone kernel and vendor module sources
+      - name: Sync kernel sources via repo manifest
         env:
-          KERNEL_REPO: ${{ inputs.kernel_repo }}
-          KERNEL_BRANCH: ${{ inputs.kernel_branch }}
-          DEVMOD_REPO: ${{ inputs.devmod_repo }}
-          DEVMOD_BRANCH: ${{ inputs.devmod_branch }}
-          KMOD_REPO: ${{ inputs.kmod_repo }}
-          KMOD_BRANCH: ${{ inputs.kmod_branch }}
+          MANIFEST_REPO: ${{ inputs.manifest_repo }}
+          MANIFEST_BRANCH: ${{ inputs.manifest_branch }}
         run: |
           set -euo pipefail
-          KDIR="$GITHUB_WORKSPACE/kernel_common-6.18"
-          rm -rf "$KDIR"
-          git clone --depth=1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" "$KDIR"
-          DM_DIR="$(awk -F':=' '/^export[[:space:]]+DEVICE_MODULES_REL_DIR/ { gsub(/[[:space:]]/, "", $2); print $2; exit }' "$KDIR/GNUmakefile")"
-          KM_DIR="$(awk -F':=' '/^export[[:space:]]+KMOD_REL_DIR/ { gsub(/[[:space:]]/, "", $2); print $2; exit }' "$KDIR/GNUmakefile")"
-          DM_DIR="${DM_DIR:-kernel_device_modules}"
-          KM_DIR="${KM_DIR:-kernel_modules}"
-          echo "Detected module mount paths: ${DM_DIR}, ${KM_DIR}"
-          git clone --depth=1 -b "$DEVMOD_BRANCH" "$DEVMOD_REPO" "$KDIR/$DM_DIR"
-          git clone --depth=1 -b "$KMOD_BRANCH" "$KMOD_REPO" "$KDIR/$KM_DIR"
+          mkdir -p "$HOME/.bin"
+          curl -fsSL --retry 5 --retry-delay 2 \
+            https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/.bin/repo"
+          chmod +x "$HOME/.bin/repo"
+          export PATH="$HOME/.bin:$PATH"
 
-          K_SHA="$(git -C "$KDIR" rev-parse --short=12 HEAD)"
-          DM_SHA="$(git -C "$KDIR/$DM_DIR" rev-parse --short=12 HEAD)"
-          KM_SHA="$(git -C "$KDIR/$KM_DIR" rev-parse --short=12 HEAD)"
+          git config --global user.name "${KBUILD_BUILD_USER}"
+          git config --global user.email "${KBUILD_BUILD_USER}@users.noreply.github.com"
+          git config --global color.ui false
 
-          {
-            echo "KERNEL_COMMIT=${K_SHA}"
-            echo "DEVMOD_COMMIT=${DM_SHA}"
-            echo "KMOD_COMMIT=${KM_SHA}"
-            echo "BUILD_DATE=$(date +%Y%m%d)"
-            echo "BUILD_DATE_ISO=$(date +%Y-%m-%d)"
-          } >> "$GITHUB_ENV"
+          SRC_DIR="$GITHUB_WORKSPACE/src"
+          rm -rf "$SRC_DIR"
+          mkdir -p "$SRC_DIR" "$GITHUB_WORKSPACE/prebuilts"
+          ln -sfn "$GITHUB_WORKSPACE/prebuilts" "$SRC_DIR/prebuilts"
 
-          echo "Kernel : ${K_SHA} (${KERNEL_BRANCH})"
-          echo "Devmod : ${DM_SHA} (${DEVMOD_BRANCH})"
-          echo "Kmod   : ${KM_SHA} (${KMOD_BRANCH})"
+          cd "$SRC_DIR"
+          repo init -u "$MANIFEST_REPO" -b "$MANIFEST_BRANCH" --depth=1 --no-repo-verify
+          repo sync -c --force-sync --no-clone-bundle --no-tags -j"$(nproc)"
+
+          python3 - "$SRC_DIR" "$GITHUB_ENV" <<'PY'
+          import datetime, os, subprocess, sys, xml.etree.ElementTree as ET
+
+          src_dir, env_path = sys.argv[1:3]
+          manifest = os.path.join(src_dir, ".repo/manifests/default.xml")
+          root = ET.parse(manifest).getroot()
+
+          remotes = {r.attrib["name"]: r.attrib["fetch"].rstrip("/") for r in root.findall("remote")}
+          default = root.find("default")
+          def_remote = default.attrib.get("remote", "") if default is not None else ""
+          def_rev = default.attrib.get("revision", "") if default is not None else ""
+
+          projects = []
+          for p in root.findall("project"):
+              path = p.attrib["path"]
+              name = p.attrib["name"]
+              rem = p.attrib.get("remote", def_remote)
+              rev = p.attrib.get("revision", def_rev)
+              fetch = remotes.get(rem, "https://github.com")
+              url = f"{fetch}/{name}.git"
+              full = os.path.join(src_dir, path)
+              sha = subprocess.check_output(["git", "-C", full, "rev-parse", "--short=12", "HEAD"], text=True).strip()
+              projects.append((path, url, rev, sha, full))
+
+          # Identify kernel root, device modules, and vendor modules from manifest paths
+          k_proj = next(p for p in projects if "/" not in p[0])
+          dm_proj = next(p for p in projects if "device_modules" in p[0])
+          km_proj = next(p for p in projects if p is not k_proj and p is not dm_proj)
+
+          now = datetime.datetime.now()
+          exports = {
+              "KDIR": k_proj[4],
+              "KERNEL_REPO": k_proj[1],
+              "KERNEL_BRANCH": k_proj[2],
+              "KERNEL_COMMIT": k_proj[3],
+              "DEVMOD_REPO": dm_proj[1],
+              "DEVMOD_BRANCH": dm_proj[2],
+              "DEVMOD_COMMIT": dm_proj[3],
+              "KMOD_REPO": km_proj[1],
+              "KMOD_BRANCH": km_proj[2],
+              "KMOD_COMMIT": km_proj[3],
+              "BUILD_DATE": now.strftime("%Y%m%d"),
+              "BUILD_DATE_ISO": now.strftime("%Y-%m-%d"),
+          }
+          with open(env_path, "a", encoding="utf-8") as f:
+              for k, v in exports.items():
+                  f.write(f"{k}={v}\n")
+
+          print(f"KDIR   : {k_proj[4]}")
+          print(f"Kernel : {k_proj[3]} ({k_proj[1]} @ {k_proj[2]})")
+          print(f"Devmod : {dm_proj[3]} ({dm_proj[1]} @ {dm_proj[2]})")
+          print(f"Kmod   : {km_proj[3]} ({km_proj[1]} @ {km_proj[2]})")
+          PY
 
       - name: Verify committed symlinks
         run: |
           set -euo pipefail
-          cd "$GITHUB_WORKSPACE/kernel_common-6.18"
+          cd "$KDIR"
           python3 - <<'PY'
           import os, subprocess, sys
           out = subprocess.check_output(['git', 'ls-files', '-s'], text=True)
@@ -269,14 +291,14 @@ jobs:
       - name: Verify toolchain & Rust availability
         run: |
           set -euo pipefail
-          cd "$GITHUB_WORKSPACE/kernel_common-6.18"
+          cd "$KDIR"
           ./tools/pahole/pahole --version
           make rustavailable
 
       - name: Configure & verify gki_defconfig
         run: |
           set -euo pipefail
-          cd "$GITHUB_WORKSPACE/kernel_common-6.18"
+          cd "$KDIR"
           make gki_defconfig
           cp .config resolved.config
 
@@ -331,7 +353,7 @@ jobs:
       - name: Build kernel image and loadable modules
         run: |
           set -euo pipefail
-          cd "$GITHUB_WORKSPACE/kernel_common-6.18"
+          cd "$KDIR"
           make -j"$(nproc)" CFLAGS_AUTOFDO_CLANG= RUSTFLAGS_AUTOFDO_CLANG= Image Image.lz4 modules
 
           MAGIC=$(od -An -tx1 -N4 arch/arm64/boot/Image.lz4 | tr -d ' \n')
@@ -349,7 +371,6 @@ jobs:
       - name: Stage stripped modules & verify depmod graph
         run: |
           set -euo pipefail
-          KDIR="$GITHUB_WORKSPACE/kernel_common-6.18"
           MOD_STAGE="$GITHUB_WORKSPACE/mod_stage"
           rm -rf "$MOD_STAGE"
           mkdir -p "$MOD_STAGE"
@@ -365,7 +386,6 @@ jobs:
       - name: Build flashable AnyKernel3 ZIP
         run: |
           set -euo pipefail
-          KDIR="$GITHUB_WORKSPACE/kernel_common-6.18"
           ZIP_BASE="RedPanda-${KERNEL_VER}-rodin-${BUILD_DATE}"
           OUT_ZIP="$GITHUB_WORKSPACE/${ZIP_BASE}.zip"
 
@@ -396,17 +416,11 @@ jobs:
       - name: Generate build summary & release notes
         id: summary-gen
         env:
-          KERNEL_REPO: ${{ inputs.kernel_repo }}
-          KERNEL_BRANCH: ${{ inputs.kernel_branch }}
-          DEVMOD_REPO: ${{ inputs.devmod_repo }}
-          DEVMOD_BRANCH: ${{ inputs.devmod_branch }}
-          KMOD_REPO: ${{ inputs.kmod_repo }}
-          KMOD_BRANCH: ${{ inputs.kmod_branch }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           set -euo pipefail
           python3 "$GITHUB_WORKSPACE/scripts/generate_build_summary.py" \
-            --kdir "$GITHUB_WORKSPACE/kernel_common-6.18" \
+            --kdir "$KDIR" \
             --mod-stage "$GITHUB_WORKSPACE/mod_stage" \
             --llvm-bin "$GITHUB_WORKSPACE/prebuilts/clang/host/linux-x86/$CLANG_VER/bin" \
             --ak3-zip "$GITHUB_WORKSPACE/${AK3_ZIP_BASE}.zip" \
