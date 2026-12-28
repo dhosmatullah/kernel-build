@@ -418,7 +418,7 @@ def render_release_notes(args, krel: str, fp: dict, mods: dict) -> str:
         "",
         "### Flashing Notes",
         "",
-        "- Flash the AnyKernel3 `.zip` via a custom recovery or a kernel flasher app (updates `boot`, `vendor_boot`, and `vendor_dlkm` together).",
+        "- Always flash the AnyKernel3 `.zip` from recovery such as AOSP Recovery or OrangeFox (updates `boot`, `vendor_boot`, and `vendor_dlkm` together).",
         "- Always back up `boot`, `vendor_boot`, and `vendor_dlkm` before flashing.",
         "- Verify the downloaded `.zip` matches the `SHA256` checksum above.",
         "",
