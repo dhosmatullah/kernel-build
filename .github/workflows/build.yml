@@ -300,6 +300,7 @@ jobs:
           cd "$GITHUB_WORKSPACE/src/kernel_common"
           sed -i 's/CONFIG_LOCALVERSION="-RedPanda"/CONFIG_LOCALVERSION="-Sonnet"/' arch/arm64/configs/gki_defconfig
           grep 'LOCALVERSION="-Sonnet"' arch/arm64/configs/gki_defconfig
+          sed -i '/-Zomit-crate-disambiguators/d; /-Zomit-impl-disambiguators/d' Makefile
           git commit -am "Sonnet"
       - name: Configure & verify gki_defconfig
         run: |
