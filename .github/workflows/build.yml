@@ -295,7 +295,7 @@ jobs:
           ./tools/pahole/pahole --version
           make rustavailable
 
-- name: Ganti nama kernel
+      - name: Ganti nama kernel
         run: |
           cd "$GITHUB_WORKSPACE/src/kernel_common"
           sed -i 's/CONFIG_LOCALVERSION="-RedPanda"/CONFIG_LOCALVERSION="-Sonnet"/' arch/arm64/configs/gki_defconfig
